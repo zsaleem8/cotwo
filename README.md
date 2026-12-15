@@ -26,6 +26,19 @@ internet access to download dependencies. The Earth map is included.
 Press **q** to return to your shell. You can reuse the executable without
 rebuilding until you change the source.
 
+### Smaller build on Apple silicon
+
+On Apple silicon with Rust 1.100.1, this build reduced the executable
+from 422,208 to 406,368 bytes by sharing repeated machine instructions.
+It writes to the same path as the regular release build.
+
+```sh
+cargo rustc --locked --release -- -Cllvm-args=-enable-machine-outliner=always
+```
+
+This option depends on the LLVM version bundled with Rust. Use the regular
+release command if your toolchain rejects it.
+
 ## Run options
 
 To build and run in one command, use Cargo.
@@ -83,7 +96,9 @@ system offset is unavailable, the time is labeled UTC.
   sunlight. Forests, deserts, ice and shallow coastal water are approximate.
   The stars are decorative.
 - `terminal.rs` targets 24 fps using a monotonic clock. It skips missed
-  deadlines and checks input between frames. An 8 KiB output buffer
+  deadlines and checks input between frames. During a pause it redraws
+  on input, resize and visible clock ticks. With the info overlay turned
+  off, it waits for input or a resize. An 8 KiB output buffer
   streams the cells to the terminal. Resizing does not allocate a larger
   frame or retain the previous screen. No video files, network access or
   location permissions are needed.
