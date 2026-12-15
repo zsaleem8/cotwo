@@ -7,7 +7,6 @@ const NORMAL: u32 = 4;
 pub struct Playback {
     last: Duration,
     earth_ticks: Duration,
-    sky_ticks: Duration,
     rate: u32,
     pub paused: bool,
     pub show_info: bool,
@@ -18,7 +17,6 @@ impl Default for Playback {
         Self {
             last: Duration::ZERO,
             earth_ticks: Duration::ZERO,
-            sky_ticks: Duration::ZERO,
             rate: NORMAL,
             paused: false,
             show_info: true,
@@ -31,7 +29,6 @@ impl Playback {
         // Divide only when sampling so quarter-speed steps retain fractional ticks.
         let ticks = (elapsed - self.last) * self.rate;
         self.last = elapsed;
-        self.sky_ticks += ticks;
         if !self.paused {
             self.earth_ticks += ticks;
         }
@@ -39,10 +36,6 @@ impl Playback {
 
     pub fn earth_time(&self) -> Duration {
         self.earth_ticks / NORMAL
-    }
-
-    pub fn sky_time(&self) -> Duration {
-        self.sky_ticks / NORMAL
     }
 
     pub fn speed(&self) -> f64 {
@@ -74,11 +67,10 @@ mod tests {
         p.slower();
         p.advance_to(Duration::from_secs(38));
         assert_eq!(p.earth_time().as_secs_f64(), 38.0);
-        assert_eq!(p.sky_time(), p.earth_time());
     }
 
     #[test]
-    fn paused_sky_responds_to_speed_and_earth_resumes_in_place() {
+    fn paused_speed_changes_apply_only_after_resume() {
         let mut p = Playback::default();
         p.advance_to(Duration::from_secs(10));
         p.paused = true;
@@ -86,11 +78,9 @@ mod tests {
         p.faster();
         p.advance_to(Duration::from_secs(19));
         assert_eq!(p.earth_time(), Duration::from_secs(10));
-        assert_eq!(p.sky_time(), Duration::from_secs(20));
         p.paused = false;
         p.advance_to(Duration::from_secs(23));
         assert_eq!(p.earth_time(), Duration::from_secs(15));
-        assert_eq!(p.sky_time(), Duration::from_secs(25));
     }
 
     #[test]

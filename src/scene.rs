@@ -2,13 +2,14 @@ use crate::bodies::Bodies;
 use crate::frame::{self, Cell};
 use crate::globe::{self, Disc, Vector};
 use crate::playback::Playback;
-use crate::sky::Sky;
+use crate::sky::{Sky, local_clock};
 use std::fmt::Write;
 use time::OffsetDateTime;
 
 #[derive(Default)]
 pub struct Scene {
     snapshot: Option<(i64, Sky)>,
+    clock: Option<(i64, String)>,
     speed_line: String,
 }
 
@@ -22,16 +23,19 @@ impl Scene {
     ) -> impl Iterator<Item = Cell> {
         let (width, height) = size;
         let second = now.unix_timestamp();
-        if self.snapshot.as_ref().is_none_or(|(t, _)| *t != second) {
+        // Keep the entire astronomical snapshot still while paused.
+        // On resume the same camera projects Earth and the current UTC sky.
+        if self
+            .snapshot
+            .as_ref()
+            .is_none_or(|(t, _)| !playback.paused && *t != second)
+        {
             self.snapshot = Some((second, Sky::at(now)));
         }
         let sky = &self.snapshot.as_ref().unwrap().1;
-        // A pause freezes only the map. Keep the lighting aligned with
-        // the moving Sun and preserve both angles on resume.
         let camera = globe::camera(playback.earth_time());
-        let sky_camera = globe::camera(playback.sky_time());
-        let sun = Vector::project(sky.sun, sky_camera);
-        let moon = Vector::project(sky.moon, sky_camera);
+        let sun = Vector::project(sky.sun, camera);
+        let moon = Vector::project(sky.moon, camera);
         let bodies = Bodies::new(size, sun, moon, sky.illumination);
         let globe = Disc::earth(width, height);
 
@@ -43,12 +47,16 @@ impl Scene {
             bodies.as_ref()?.sample(x, y, unicode)
         };
         let info = if playback.show_info {
+            if self.clock.as_ref().is_none_or(|(t, _)| *t != second) {
+                self.clock = Some((second, local_clock(now)));
+            }
+            let clock = &self.clock.as_ref().unwrap().1;
             self.speed_line.clear();
             if playback.paused {
                 self.speed_line.push_str("Paused ");
             }
             write!(self.speed_line, "{:.2}x", playback.speed()).unwrap();
-            Info::place(size, [&sky.clock, &self.speed_line], foreground)
+            Info::place(size, [clock, &self.speed_line], foreground)
         } else {
             None
         };
@@ -141,7 +149,7 @@ mod tests {
         assert_eq!(africa, render(90, false));
         let clock = render(90, true);
         let text: String = clock.iter().map(|cell| cell.glyph).collect();
-        assert!(text.contains(&Sky::at(equinox()).clock));
+        assert!(text.contains(&local_clock(equinox())));
         assert!(text.contains("1.00x"));
         assert_eq!(africa, render(90, false));
     }
@@ -169,36 +177,35 @@ mod tests {
     }
 
     #[test]
-    fn pausing_preserves_coastlines_while_both_sky_markers_move() {
+    fn pause_freezes_the_whole_scene_and_resume_uses_current_utc() {
         let mut playback = Playback::default();
-        playback.paused = true;
         playback.show_info = false;
+        playback.advance_to(Duration::from_secs(10));
         let mut scene = Scene::default();
-        let globe = Disc::earth(120, 40);
-        let mut sample = |seconds| {
-            playback.advance_to(Duration::from_secs(seconds));
-            let mut land = Vec::new();
-            let mut sun = Vec::new();
-            let mut moon = Vec::new();
-            for (index, cell) in scene
-                .render((120, 40), &playback, false, equinox())
-                .enumerate()
-            {
-                if globe.normal(index % 120, index / 120).is_some() {
-                    land.push(!matches!(cell.glyph, '.' | ':'));
-                } else if cell.rgb[0] == 255 {
-                    sun.push(index);
-                } else if cell != frame::star(index % 120, index / 120) {
-                    moon.push(index);
-                }
-            }
-            (land, sun, moon)
+        let render = |scene: &mut Scene, playback: &Playback, time| {
+            scene
+                .render((120, 40), playback, true, time)
+                .collect::<Vec<_>>()
         };
-        let (land, sun, moon) = sample(0);
-        let (later_land, later_sun, later_moon) = sample(25);
-        assert_eq!(land, later_land);
-        assert_ne!(sun, later_sun);
-        assert_ne!(moon, later_moon);
+        let before = render(&mut scene, &playback, equinox());
+        playback.paused = true;
+        playback.faster();
+        playback.advance_to(Duration::from_secs(130));
+        let later = equinox() + time::Duration::hours(12);
+        assert_eq!(before, render(&mut scene, &playback, later));
+
+        playback.show_info = true;
+        let text: String = render(&mut scene, &playback, later)
+            .iter()
+            .map(|c| c.glyph)
+            .collect();
+        assert!(text.contains(&local_clock(later)));
+        assert!(text.contains("Paused 1.25x"));
+        playback.show_info = false;
+        playback.paused = false;
+        let resumed = render(&mut scene, &playback, later);
+        assert_ne!(before, resumed);
+        assert_eq!(resumed, render(&mut Scene::default(), &playback, later));
     }
 
     #[test]

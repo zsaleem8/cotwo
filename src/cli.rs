@@ -15,7 +15,7 @@ Options:
 Controls:
   i              Toggle time and rotation speed
   Left / Right   Slow down / speed up (0.25x to 4.00x, 90 seconds per turn at 1.00x)
-  Space          Pause or resume Earth while the sky keeps moving
+  Space          Pause or resume Earth, Sun and Moon together
   q or Ctrl+C    Exit"
 );
 

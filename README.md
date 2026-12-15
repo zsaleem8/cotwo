@@ -52,12 +52,12 @@ account, run `cargo install --locked --path .`.
 | `i` | Show or hide the local clock, selected speed and pause status |
 | `→` | Speed up by 0.25× |
 | `←` | Slow down by 0.25× |
-| Space | Pause or resume Earth at its current longitude |
+| Space | Pause or resume Earth, Sun and Moon together |
 | `q` or Ctrl+C | Quit |
 
 One rotation takes **90 seconds at 1.00×**. The speed ranges from 0.25×
-(six minutes per turn) to 4.00× (22.5 seconds). While Earth is paused,
-the arrows adjust the moving sky and set the speed Earth will resume at.
+(six minutes per turn) to 4.00× (22.5 seconds). While paused, the arrows
+set the speed for when you resume.
 The clock always shows real time.
 
 The screensaver uses the alternate screen and restores the cursor, keyboard
@@ -71,10 +71,9 @@ system offset is unavailable, the time is labeled UTC.
 
 ## How the scene works
 
-- Earth and the sky start in sync. Space freezes the geography while the
-  Sun, Moon and day/night boundary keep moving. Resuming preserves the
-  resulting offset so neither the globe nor the sky jumps. After a pause,
-  the illumination of a particular location can differ from real time.
+- Earth, sunlight and both sky markers share one camera angle. Space holds
+  the current view, including the day/night boundary and lunar phase.
+  Resuming keeps the same longitude and refreshes the sky from current UTC.
 - Each second, `sky.rs` computes the Sun and Moon directions from their
   right ascension, declination and Greenwich sidereal time. Lunar phase
   follows UTC at every speed. Marker sizes and distances

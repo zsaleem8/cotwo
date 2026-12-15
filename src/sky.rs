@@ -14,7 +14,6 @@ pub struct Sky {
     pub sun: Direction,
     pub moon: Direction,
     pub illumination: f64,
-    pub clock: String,
 }
 
 impl Sky {
@@ -30,9 +29,12 @@ impl Sky {
             sun: direction(sun_position(now)),
             moon: direction(moon_position(now)),
             illumination: moon_illumination(now),
-            clock: clock_text(now, UtcOffset::local_offset_at(now).ok()),
         }
     }
+}
+
+pub fn local_clock(now: OffsetDateTime) -> String {
+    clock_text(now, UtcOffset::local_offset_at(now).ok())
 }
 
 fn clock_text(now: OffsetDateTime, offset: Option<UtcOffset>) -> String {
