@@ -11,7 +11,7 @@ use crossterm::terminal::{
 };
 
 struct Screen {
-    out: io::StdoutLock<'static>,
+    out: io::BufWriter<io::StdoutLock<'static>>,
     active: bool,
 }
 
@@ -23,7 +23,7 @@ impl Screen {
         terminal::enable_raw_mode()?;
         // Arm cleanup before the first write, which can fail partway through.
         let mut screen = Self {
-            out: io::stdout().lock(),
+            out: io::BufWriter::new(io::stdout().lock()),
             active: true,
         };
         execute!(
@@ -91,22 +91,27 @@ fn next_frame(elapsed: Duration) -> Duration {
     Duration::from_secs(elapsed.as_secs()) + Duration::from_nanos((tick * SECOND).div_ceil(FPS))
 }
 
-pub fn run(mut render: impl FnMut(usize, usize, Duration, bool, &mut Vec<u8>)) -> io::Result<()> {
+pub fn run(
+    mut render: impl FnMut(
+        usize,
+        usize,
+        Duration,
+        bool,
+        &mut io::BufWriter<io::StdoutLock<'static>>,
+    ) -> io::Result<()>,
+) -> io::Result<()> {
     let mut screen = Screen::open()?;
     let mut view = View {
         size: terminal::size()?,
         clock: true,
     };
-    let mut frame = Vec::new();
     let start = Instant::now();
     loop {
         let elapsed = start.elapsed();
         let deadline = next_frame(elapsed);
         let (w, h) = view.size;
         if w > 0 && h > 0 {
-            frame.clear();
-            render(w.into(), h.into(), elapsed, view.clock, &mut frame);
-            screen.out.write_all(&frame)?;
+            render(w.into(), h.into(), elapsed, view.clock, &mut screen.out)?;
             screen.out.flush()?;
         }
 

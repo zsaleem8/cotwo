@@ -14,42 +14,47 @@ impl Cell {
     }
 }
 
-pub fn starfield(width: usize, height: usize) -> Vec<Cell> {
+pub fn star(x: usize, y: usize) -> Cell {
     // Hash coordinates so stars stay put across frames and resizes.
-    (0..width * height)
-        .map(|i| {
-            let x = i % width;
-            let y = i / width;
-            let mut seed = ((y << 16) | x) as u32;
-            seed = (seed ^ (seed >> 16)).wrapping_mul(0x7feb352d);
-            seed = (seed ^ (seed >> 15)).wrapping_mul(0x846ca68b);
-            match seed >> 24 {
-                1 => Cell::new('+', [186, 204, 229]),
-                2..=5 => Cell::new('.', [113, 137, 168]),
-                _ => Cell::SPACE,
-            }
-        })
-        .collect()
+    let mut seed = ((y << 16) | x) as u32;
+    seed = (seed ^ (seed >> 16)).wrapping_mul(0x7feb352d);
+    seed = (seed ^ (seed >> 15)).wrapping_mul(0x846ca68b);
+    match seed >> 24 {
+        1 => Cell::new('+', [186, 204, 229]),
+        2..=5 => Cell::new('.', [113, 137, 168]),
+        _ => Cell::SPACE,
+    }
 }
 
-// Position each row explicitly. Every cell is overwritten, even when a clock
-// or a planet moves away. Writes into the in-memory buffer are infallible.
-pub fn encode(cells: &[Cell], width: usize, color: bool, output: &mut Vec<u8>) {
+// Overwrite every cell, including blanks. Stream the escape sequences to
+// the terminal's bounded writer rather than allocating a full ANSI frame.
+pub fn encode(
+    cells: impl Iterator<Item = Cell>,
+    width: usize,
+    color: bool,
+    output: &mut impl Write,
+) -> std::io::Result<()> {
     let mut previous = None;
-    for (y, row) in cells.chunks_exact(width).enumerate() {
-        write!(output, "\x1b[{};1H", y + 1).unwrap();
-        for &Cell { glyph, rgb } in row {
-            if color && glyph != ' ' && previous != Some(rgb) {
-                let [r, g, b] = rgb;
-                write!(output, "\x1b[38;2;{r};{g};{b}m").unwrap();
-                previous = Some(rgb);
-            }
-            write!(output, "{glyph}").unwrap();
+    let mut row = 0;
+    let mut remaining = 0;
+    for Cell { glyph, rgb } in cells {
+        if remaining == 0 {
+            row += 1;
+            write!(output, "\x1b[{row};1H")?;
+            remaining = width;
         }
+        remaining -= 1;
+        if color && glyph != ' ' && previous != Some(rgb) {
+            let [r, g, b] = rgb;
+            write!(output, "\x1b[38;2;{r};{g};{b}m")?;
+            previous = Some(rgb);
+        }
+        output.write_all(glyph.encode_utf8(&mut [0; 4]).as_bytes())?;
     }
     if previous.is_some() {
-        output.extend_from_slice(b"\x1b[39m");
+        output.write_all(b"\x1b[39m")?;
     }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -61,10 +66,10 @@ mod tests {
         let dot = Cell::new('.', [1, 2, 3]);
         let cells = [dot, Cell::SPACE, dot, dot];
         let mut output = Vec::new();
-        encode(&cells, 2, false, &mut output);
+        encode(cells.into_iter(), 2, false, &mut output).unwrap();
         assert_eq!(output, b"\x1b[1;1H. \x1b[2;1H..");
         output.clear();
-        encode(&cells, 2, true, &mut output);
+        encode(cells.into_iter(), 2, true, &mut output).unwrap();
         assert_eq!(output, b"\x1b[1;1H\x1b[38;2;1;2;3m. \x1b[2;1H..\x1b[39m");
     }
 }

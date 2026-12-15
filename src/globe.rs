@@ -35,56 +35,56 @@ impl Vector {
     }
 }
 
-struct Point {
-    index: usize,
-    normal: Vector,
-    offset: f64,
-    latitude: f64,
-}
-
-#[derive(Default)]
+#[derive(Clone, Copy)]
 pub struct Globe {
-    points: Vec<Point>,
+    center: (f64, f64),
+    radius: f64,
 }
 
 impl Globe {
     pub fn new(width: usize, height: usize) -> Self {
         let span = (width as f64 / CELL_ASPECT).min(height as f64);
-        let radius = (span / 2.0 - 1.0).max(span * 0.4);
-        let mut points = Vec::new();
-        let (s, c) = TILT.sin_cos();
-        for row in 0..height {
-            let y = (height as f64 * 0.5 - row as f64 - 0.5) / radius;
-            for col in 0..width {
-                let x = (col as f64 + 0.5 - width as f64 * 0.5) / (radius * CELL_ASPECT);
-                let depth = 1.0 - x * x - y * y;
-                if depth < 0.0 {
-                    continue;
-                }
-                let z = depth.sqrt();
-                // Undo the camera tilt once per resize. Only the longitude
-                // changes on the next frame, so no per-frame inverse trig.
-                points.push(Point {
-                    index: row * width + col,
-                    normal: Vector { x, y, z },
-                    offset: x.atan2(z * c - y * s),
-                    latitude: (y * c + z * s).clamp(-1.0, 1.0).asin(),
-                });
-            }
+        Self {
+            center: (width as f64 * 0.5, height as f64 * 0.5),
+            radius: (span / 2.0 - 1.0).max(span * 0.4),
         }
-        Self { points }
     }
 
-    pub fn draw(&self, cells: &mut [Cell], camera: f64, sun: Vector, unicode: bool) {
-        for point in &self.points {
-            let (glyph, rgb) = terrain::sample(
-                camera + point.offset,
-                point.latitude,
-                point.normal.dot(sun),
-                unicode,
-            );
-            cells[point.index] = Cell::new(glyph, rgb);
+    // Project one cell at a time. Retaining the normals and coordinates
+    // between frames would cost 48 bytes for every point on the globe.
+    pub fn normal(&self, col: usize, row: usize) -> Option<Vector> {
+        let y = (self.center.1 - row as f64 - 0.5) / self.radius;
+        let x = (col as f64 + 0.5 - self.center.0) / (self.radius * CELL_ASPECT);
+        let depth = 1.0 - x * x - y * y;
+        if depth < 0.0 {
+            return None;
         }
+        Some(Vector {
+            x,
+            y,
+            z: depth.sqrt(),
+        })
+    }
+}
+
+impl Vector {
+    fn geographic(self, camera: f64) -> Direction {
+        let (s, c) = TILT.sin_cos();
+        Direction {
+            longitude: camera + self.x.atan2(self.z * c - self.y * s),
+            latitude: (self.y * c + self.z * s).clamp(-1.0, 1.0).asin(),
+        }
+    }
+
+    pub fn surface(self, camera: f64, sun: Vector, unicode: bool) -> Cell {
+        let position = self.geographic(camera);
+        let (glyph, rgb) = terrain::sample(
+            position.longitude,
+            position.latitude,
+            self.dot(sun),
+            unicode,
+        );
+        Cell::new(glyph, rgb)
     }
 }
 
@@ -114,12 +114,13 @@ mod tests {
     fn inverse_projection_round_trips_at_two_terminal_sizes() {
         for (width, height) in [(80, 24), (120, 40)] {
             let globe = Globe::new(width, height);
-            for p in globe.points {
-                let direction = Direction {
-                    longitude: p.offset,
-                    latitude: p.latitude,
-                };
-                assert!((Vector::project(direction, 0.0).dot(p.normal) - 1.0).abs() < 1e-10);
+            for y in 0..height {
+                for x in 0..width {
+                    if let Some(normal) = globe.normal(x, y) {
+                        let projected = Vector::project(normal.geographic(0.0), 0.0);
+                        assert!((projected.dot(normal) - 1.0).abs() < 1e-10);
+                    }
+                }
             }
         }
     }

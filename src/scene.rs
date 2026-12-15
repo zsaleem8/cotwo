@@ -1,3 +1,4 @@
+use crate::bodies::Bodies;
 use crate::frame::{self, Cell};
 use crate::globe::{self, Globe, Vector};
 use crate::sky::Sky;
@@ -6,10 +7,6 @@ use time::OffsetDateTime;
 
 #[derive(Default)]
 pub struct Scene {
-    size: (usize, usize),
-    stars: Vec<Cell>,
-    cells: Vec<Cell>,
-    globe: Globe,
     snapshot: Option<(i64, Sky)>,
 }
 
@@ -21,13 +18,8 @@ impl Scene {
         clock: bool,
         unicode: bool,
         now: OffsetDateTime,
-    ) -> &[Cell] {
+    ) -> impl Iterator<Item = Cell> {
         let (width, height) = size;
-        if size != self.size {
-            self.stars = frame::starfield(width, height);
-            self.globe = Globe::new(width, height);
-            self.size = size;
-        }
         let second = now.unix_timestamp();
         if self.snapshot.as_ref().is_none_or(|(t, _)| *t != second) {
             self.snapshot = Some((second, Sky::at(now)));
@@ -35,36 +27,58 @@ impl Scene {
         let sky = &self.snapshot.as_ref().unwrap().1;
         let camera = globe::camera(elapsed);
         let sun = Vector::project(sky.sun, camera);
-        self.cells.clone_from(&self.stars);
         let moon = Vector::project(sky.moon, camera);
-        crate::bodies::draw(&mut self.cells, size, sun, moon, sky.illumination, unicode);
-        self.globe.draw(&mut self.cells, camera, sun, unicode);
-        if clock {
-            draw_clock(&mut self.cells, &self.stars, width, &sky.clock);
-        }
-        &self.cells
+        let bodies = Bodies::new(size, sun, moon, sky.illumination);
+        let globe = Globe::new(width, height);
+
+        // Probe only the possible clock positions before emitting the frame.
+        let foreground = move |x, y| {
+            if let Some(normal) = globe.normal(x, y) {
+                return Some(normal.surface(camera, sun, unicode));
+            }
+            bodies.as_ref()?.sample(x, y, unicode)
+        };
+        let text = sky.clock.as_bytes();
+        let position = if clock {
+            clock_position(size, text.len(), foreground)
+        } else {
+            None
+        };
+        (0..height).flat_map(move |y| {
+            (0..width).map(move |x| {
+                if let Some((left, row)) = position
+                    && y == row
+                    && (left..left + text.len() + 2).contains(&x)
+                {
+                    return match x - left {
+                        0 => Cell::SPACE,
+                        i if i > text.len() => Cell::SPACE,
+                        i => Cell::new(text[i - 1] as char, [232, 235, 244]),
+                    };
+                }
+                foreground(x, y).unwrap_or_else(|| frame::star(x, y))
+            })
+        })
     }
 }
 
-fn draw_clock(cells: &mut [Cell], stars: &[Cell], width: usize, text: &str) {
-    let height = cells.len() / width;
-    if width < text.len() + 2 || height < 3 {
-        return;
+// Include one blank cell on each side of the clock.
+fn clock_position(
+    (width, height): (usize, usize),
+    len: usize,
+    foreground: impl Fn(usize, usize) -> Option<Cell>,
+) -> Option<(usize, usize)> {
+    if width < len + 2 || height < 3 {
+        return None;
     }
-    // Try the four corners, with one cell of padding on each side.
     for row in [height - 2, 1, height - 1, 0] {
-        for col in [width - text.len() - 1, 1] {
-            let start = row * width + col;
-            let range = start - 1..start + text.len() + 1;
-            if cells[range.clone()] == stars[range.clone()] {
-                cells[range].fill(Cell::SPACE);
-                for (cell, ch) in cells[start..].iter_mut().zip(text.chars()) {
-                    *cell = Cell::new(ch, [232, 235, 244]);
-                }
-                return;
+        for left in [width - len - 2, 0] {
+            if (left..left + len + 2).all(|x| foreground(x, row).is_none()) {
+                return Some((left, row));
             }
         }
     }
+    None
 }
 
 #[cfg(test)]
@@ -91,7 +105,7 @@ mod tests {
                     false,
                     equinox(),
                 )
-                .to_vec()
+                .collect::<Vec<_>>()
         };
         let africa = render(0, false);
         assert!(africa.iter().all(|cell| cell.glyph.is_ascii()));
@@ -110,10 +124,12 @@ mod tests {
         for size in [(80, 24), (1, 1), (8, 4), (120, 40), (80, 24)] {
             let ascii = scene
                 .render(size, Duration::ZERO, true, false, equinox())
-                .to_vec();
-            let utf = scene.render(size, Duration::ZERO, true, true, equinox());
+                .collect::<Vec<_>>();
+            let utf = scene
+                .render(size, Duration::ZERO, true, true, equinox())
+                .collect::<Vec<_>>();
             assert_eq!(utf.len(), size.0 * size.1);
-            assert!(ascii.iter().zip(utf).all(|(a, b)| a.rgb == b.rgb));
+            assert!(ascii.iter().zip(&utf).all(|(a, b)| a.rgb == b.rgb));
             if size.0 >= 80 {
                 assert!(utf.iter().any(|c| !c.glyph.is_ascii()));
                 assert_eq!(utf.iter().filter(|c| c.glyph.is_ascii_digit()).count(), 6);
@@ -126,8 +142,12 @@ mod tests {
     #[test]
     fn changing_wall_time_moves_the_terminator_without_turning_the_camera() {
         let mut scene = Scene::default();
-        let mut center =
-            |time| scene.render((81, 25), Duration::ZERO, false, false, time)[12 * 81 + 40];
+        let mut center = |time| {
+            scene
+                .render((81, 25), Duration::ZERO, false, false, time)
+                .nth(12 * 81 + 40)
+                .unwrap()
+        };
         let noon = center(equinox());
         let midnight = center(equinox() + time::Duration::hours(12));
         assert!(noon.rgb[1] > midnight.rgb[1] + 50);

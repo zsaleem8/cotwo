@@ -3,6 +3,7 @@
 use crate::frame::Cell;
 use crate::globe::{CELL_ASPECT, Vector};
 
+#[derive(Clone, Copy)]
 struct Disc {
     x: f64,
     y: f64,
@@ -24,24 +25,18 @@ impl Disc {
         }
     }
 
-    fn paint(&self, cells: &mut [Cell], width: usize, shade: impl Fn(Vector) -> Cell) {
-        let rx = self.radius * CELL_ASPECT;
-        let bottom = ((self.y + self.radius).ceil() as usize).min(cells.len() / width);
-        let right = ((self.x + rx).ceil() as usize).min(width);
-        for row in (self.y - self.radius) as usize..bottom {
-            let y = (self.y - row as f64 - 0.5) / self.radius;
-            for col in (self.x - rx) as usize..right {
-                let x = (col as f64 + 0.5 - self.x) / rx;
-                let depth = 1.0 - x * x - y * y;
-                if depth >= 0.0 {
-                    cells[row * width + col] = shade(Vector {
-                        x,
-                        y,
-                        z: depth.sqrt(),
-                    });
-                }
-            }
+    fn normal(&self, col: usize, row: usize) -> Option<Vector> {
+        let y = (self.y - row as f64 - 0.5) / self.radius;
+        let x = (col as f64 + 0.5 - self.x) / (self.radius * CELL_ASPECT);
+        let depth = 1.0 - x * x - y * y;
+        if depth < 0.0 {
+            return None;
         }
+        Some(Vector {
+            x,
+            y,
+            z: depth.sqrt(),
+        })
     }
 }
 
@@ -58,54 +53,61 @@ fn moon_light(toward_sun: (f64, f64), illumination: f64) -> Vector {
     }
 }
 
-pub fn draw(
-    cells: &mut [Cell],
-    size: (usize, usize),
-    sun: Vector,
-    moon: Vector,
-    illumination: f64,
-    unicode: bool,
-) {
-    let (width, height) = size;
-    if width < 20 || height < 8 {
-        return;
+#[derive(Clone, Copy)]
+pub struct Bodies {
+    solar: Disc,
+    lunar: Disc,
+    light: Vector,
+}
+
+impl Bodies {
+    pub fn new(size: (usize, usize), sun: Vector, moon: Vector, illumination: f64) -> Option<Self> {
+        let (width, height) = size;
+        if width < 20 || height < 8 {
+            return None;
+        }
+        let scale = (width as f64 / CELL_ASPECT).min(height as f64);
+        let solar = Disc::project(size, sun, (scale * 0.115).clamp(1.3, 7.0));
+        let lunar = Disc::project(size, moon, (scale * 0.092).clamp(1.1, 5.5));
+        let light = moon_light(
+            ((solar.x - lunar.x) / CELL_ASPECT, lunar.y - solar.y),
+            illumination,
+        );
+        Some(Self {
+            solar,
+            lunar,
+            light,
+        })
     }
-    let scale = (width as f64 / CELL_ASPECT).min(height as f64);
-    let solar = Disc::project(size, sun, (scale * 0.115).clamp(1.3, 7.0));
-    let lunar = Disc::project(size, moon, (scale * 0.092).clamp(1.1, 5.5));
-    solar.paint(cells, width, |n| {
-        let shades = if unicode {
-            ['░', '▒', '▓', '█']
-        } else {
-            ['+', '*', '#', '@']
-        };
-        let glyph = shades[(n.z * 3.0).round() as usize];
-        Cell::new(
-            glyph,
-            [255, (145.0 + n.z * 99.0) as u8, (45.0 + n.z * 127.0) as u8],
-        )
-    });
-    let light = moon_light(
-        ((solar.x - lunar.x) / CELL_ASPECT, lunar.y - solar.y),
-        illumination,
-    );
-    lunar.paint(cells, width, |normal| {
-        let brightness = normal.dot(light);
-        if brightness <= 0.0 {
-            Cell::new(if unicode { '·' } else { '.' }, [86, 99, 121])
-        } else {
+
+    pub fn sample(&self, x: usize, y: usize, unicode: bool) -> Option<Cell> {
+        if let Some(normal) = self.lunar.normal(x, y) {
+            let brightness = normal.dot(self.light);
+            if brightness <= 0.0 {
+                return Some(Cell::new(if unicode { '·' } else { '.' }, [86, 99, 121]));
+            }
             let shades = if unicode {
                 ['▒', '▓', '█']
             } else {
                 ['+', '%', '@']
             };
             let gray = (162.0 + brightness * 83.0) as u8;
-            Cell::new(
+            return Some(Cell::new(
                 shades[(brightness * 2.0).round() as usize],
                 [gray, gray, gray + 10],
-            )
+            ));
         }
-    });
+        let n = self.solar.normal(x, y)?;
+        let shades = if unicode {
+            ['░', '▒', '▓', '█']
+        } else {
+            ['+', '*', '#', '@']
+        };
+        Some(Cell::new(
+            shades[(n.z * 3.0).round() as usize],
+            [255, (145.0 + n.z * 99.0) as u8, (45.0 + n.z * 127.0) as u8],
+        ))
+    }
 }
 
 #[cfg(test)]
@@ -119,18 +121,22 @@ mod tests {
             y: 50.0,
             radius: 50.0,
         };
-        let mut cells = vec![Cell::SPACE; 200 * 100];
         for fraction in [0.0, 0.15, 0.5, 0.8, 1.0] {
             let light = moon_light((-1.0, 0.0), fraction);
-            disc.paint(&mut cells, 200, |v| {
-                Cell::new(if v.dot(light) > 0.0 { '#' } else { '.' }, [0; 3])
-            });
-            let lit = cells.iter().filter(|c| c.glyph == '#').count();
-            let total = cells.iter().filter(|c| c.glyph != ' ').count();
+            let mut total = 0;
+            let mut lit = 0;
+            for row in 0..100 {
+                for col in 0..200 {
+                    if let Some(normal) = disc.normal(col, row) {
+                        total += 1;
+                        lit += i32::from(normal.dot(light) > 0.0);
+                    }
+                }
+            }
             assert!((lit as f64 / total as f64 - fraction).abs() < 0.01);
             if fraction == 0.5 {
-                assert_eq!(cells[50 * 200 + 50].glyph, '#');
-                assert_eq!(cells[50 * 200 + 150].glyph, '.');
+                assert!(disc.normal(50, 50).unwrap().dot(light) > 0.0);
+                assert!(disc.normal(150, 50).unwrap().dot(light) < 0.0);
             }
         }
     }

@@ -35,7 +35,7 @@ fn main() -> std::io::Result<()> {
             cli.utf8,
             time::OffsetDateTime::now_utc(),
         );
-        frame::encode(cells, width, cli.color, output);
+        frame::encode(cells, width, cli.color, output)
     })
 }
 
