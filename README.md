@@ -45,24 +45,39 @@ account, run `cargo install --locked --path .`.
 | `cotwo -u` | Monochrome UTF-8 shading |
 | `cotwo -cu` | Color and UTF-8 shading |
 
-Press **Space** to toggle the clock. Press **q** or **Ctrl+C** to quit.
+## Controls
+
+| Key | Action |
+| --- | --- |
+| `i` | Show or hide the local clock, selected speed and pause status |
+| `→` | Speed up by 0.25× |
+| `←` | Slow down by 0.25× |
+| Space | Pause or resume Earth at its current longitude |
+| `q` or Ctrl+C | Quit |
+
+One rotation takes **90 seconds at 1.00×**. The speed ranges from 0.25×
+(six minutes per turn) to 4.00× (22.5 seconds). While Earth is paused,
+the arrows adjust the moving sky and set the speed Earth will resume at.
+The clock always shows real time.
+
 The screensaver uses the alternate screen and restores the cursor, keyboard
 mode and wrapping on exit. Redirected input or output is rejected.
 
 Try 80 × 24 or larger with a dark background. The projection assumes cells
 twice as tall as they are wide. Use a font that displays block characters
-in a single column with `-u`. The clock moves between corners to avoid the
-globe and sky markers and disappears if no corner fits. If the system offset
-is unavailable, the time is labeled UTC.
+in a single column with `-u`. The info overlay moves between corners to
+avoid the globe and sky markers. It disappears if no corner fits. If the
+system offset is unavailable, the time is labeled UTC.
 
 ## How the scene works
 
-- The camera circles Earth in 72 seconds. The globe rotates at screensaver
-  speed while the day/night boundary follows real UTC. Space hides only
-  the clock.
+- Earth and the sky start in sync. Space freezes the geography while the
+  Sun, Moon and day/night boundary keep moving. Resuming preserves the
+  resulting offset so neither the globe nor the sky jumps. After a pause,
+  the illumination of a particular location can differ from real time.
 - Each second, `sky.rs` computes the Sun and Moon directions from their
-  right ascension, declination and Greenwich sidereal time. The globe and
-  both sky markers use the same camera angle. Marker sizes and distances
+  right ascension, declination and Greenwich sidereal time. Lunar phase
+  follows UTC at every speed. Marker sizes and distances
   are exaggerated to fit the screen. They can overlap or pass behind Earth.
 - `globe.rs` projects one cell at a time. `terrain.rs` searches the
   [compressed map](assets/README.md) directly and blends colors with
@@ -91,10 +106,10 @@ with Python 3.11 or newer, test the release binary in a pseudo-terminal.
 python3 tools/test_terminal.py --seconds 60
 ```
 
-This exercises all display modes, resizes, both exit keys and terminal
-restoration. The optional timed run counts frames delivered to an 80 × 24
-pseudo-terminal in color UTF-8 mode. Actual display speed depends on your
-terminal emulator.
+This exercises all display modes, speed changes, pause and resume, the info
+overlay, resizes, both exit keys and terminal restoration. The optional timed
+run counts frames delivered to an 80 × 24 pseudo-terminal in color UTF-8
+mode. Actual display speed depends on your terminal emulator.
 
 ## Third-party material
 
