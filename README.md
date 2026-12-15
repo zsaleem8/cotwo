@@ -1,31 +1,84 @@
 # CO₂
 
-`cotwo` is a Rust terminal screensaver in development. The first scene will
-show a rotating Earth with a local clock and sunlight based on system time.
+`cotwo` turns the terminal into a rotating Earth screensaver. It renders
+the globe offline, using the system time for sunlight, lunar phase and a
+local clock. The default display uses monochrome ASCII.
 
-The current build prints the selected display mode and exits. It leaves the
-terminal settings unchanged.
+## Run
 
-## Try the CLI
-
-Use stable Rust with support for the 2024 edition. Run these commands from
-the directory containing `Cargo.toml`.
+From the repository root, use a current stable Rust toolchain and an
+interactive terminal.
 
 ```sh
-cargo run -- --help
-cargo run           # Monochrome ASCII
-cargo run -- -c     # ANSI color ASCII
-cargo run -- -u     # Monochrome UTF-8
-cargo run -- -cu    # ANSI color UTF-8
+cargo run --locked --release -- -cu
 ```
 
-## Development
+To install the binary for your user account, run
+`cargo install --locked --path .`.
+
+| Command | Display |
+| --- | --- |
+| `cotwo` | Monochrome ASCII |
+| `cotwo -c` | ANSI truecolor terrain |
+| `cotwo -u` | Monochrome UTF-8 shading |
+| `cotwo -cu` | Color and UTF-8 shading |
+
+Press **Space** to toggle the clock. Press **q** or **Ctrl+C** to quit.
+The screensaver uses the alternate screen and restores the cursor, keyboard
+mode and wrapping on exit. Redirected input or output is rejected.
+
+Try 80 × 24 or larger with a dark background. The projection assumes cells
+twice as tall as they are wide. Use a font that displays block characters
+in a single column with `-u`. The clock moves between corners to avoid the
+globe and sky markers and disappears if no corner fits. If the system offset
+is unavailable, the time is labeled UTC.
+
+## How the scene works
+
+- The camera circles Earth in 72 seconds. The globe rotates at screensaver
+  speed while the day/night boundary follows real UTC. Space hides only
+  the clock.
+- Each second, `sky.rs` computes the Sun and Moon directions from their
+  right ascension, declination and Greenwich sidereal time. The globe and
+  both sky markers use the same camera angle. Marker sizes and distances
+  are exaggerated to fit the screen. They can overlap or pass behind Earth.
+- `globe.rs` caches the geometry until the terminal resizes. `terrain.rs`
+  samples the [embedded map](assets/README.md) and blends its colors with
+  sunlight. Forests, deserts, ice and shallow coastal water are approximate.
+  The stars are decorative.
+- `terminal.rs` targets 24 fps using a monotonic clock. It skips missed
+  deadlines, checks input between frames and writes one buffered frame
+  at a time. No video files, network access or location permissions are needed.
+
+## Verify
 
 ```sh
 cargo fmt --check
 cargo clippy --locked --all-targets -- -D warnings
 cargo test --locked
+cargo build --locked --release
 ```
 
-CLI tests live in the `tests` module in `src/main.rs`. They cover display
-modes, help text and invalid options.
+Unit tests live alongside the Rust modules. Fixed dates cover solar seasons,
+lunar phases, clock behavior, shading and camera rotation. On macOS or Linux
+with Python 3.11 or newer, test the release binary in a pseudo-terminal.
+
+```sh
+python3 tools/test_terminal.py --seconds 60
+```
+
+This exercises all display modes, resizes, both exit keys and terminal
+restoration. The optional timed run counts frames delivered to an 80 × 24
+pseudo-terminal in color UTF-8 mode. Actual display speed depends on your
+terminal emulator.
+
+## Third-party material
+
+The map uses [Natural Earth](https://www.naturalearthdata.com/about/terms-of-use/)
+public domain coastlines. See [map generation](assets/README.md) for the
+source and regeneration steps.
+
+Include [third-party notices](THIRD-PARTY-NOTICES.txt) with distributed
+binaries. They cover the locked crates, including the unmodified
+[skymath 0.7.2 source](https://crates.io/api/v1/crates/skymath/0.7.2/download)
+under MPL-2.0. Recheck the notices when changing dependencies.
