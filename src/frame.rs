@@ -1,6 +1,6 @@
 use std::io::Write;
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Cell {
     pub glyph: char,
     pub rgb: [u8; 3],

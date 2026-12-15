@@ -1,5 +1,10 @@
+mod bodies;
 mod frame;
+mod globe;
+mod scene;
+mod sky;
 mod terminal;
+mod terrain;
 
 use clap::Parser;
 
@@ -21,9 +26,16 @@ struct Cli {
 
 fn main() -> std::io::Result<()> {
     let cli = Cli::parse();
-    terminal::run(|width, height, _, _, output| {
-        let stars = frame::starfield(width, height);
-        frame::encode(&stars, width, cli.color, output);
+    let mut scene = scene::Scene::default();
+    terminal::run(|width, height, elapsed, clock, output| {
+        let cells = scene.render(
+            (width, height),
+            elapsed,
+            clock,
+            cli.utf8,
+            time::OffsetDateTime::now_utc(),
+        );
+        frame::encode(cells, width, cli.color, output);
     })
 }
 
