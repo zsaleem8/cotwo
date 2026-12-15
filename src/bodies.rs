@@ -1,14 +1,7 @@
 //! Sun and Moon markers, enlarged for visibility. Both share the globe's
 //! camera, with distances compressed to fit the starfield.
 use crate::frame::Cell;
-use crate::globe::{CELL_ASPECT, Vector};
-
-#[derive(Clone, Copy)]
-struct Disc {
-    x: f64,
-    y: f64,
-    radius: f64,
-}
+use crate::globe::{CELL_ASPECT, Disc, Vector};
 
 impl Disc {
     fn project(size: (usize, usize), direction: Vector, radius: f64) -> Self {
@@ -23,20 +16,6 @@ impl Disc {
             y: half_height - direction.y * scale,
             radius,
         }
-    }
-
-    fn normal(&self, col: usize, row: usize) -> Option<Vector> {
-        let y = (self.y - row as f64 - 0.5) / self.radius;
-        let x = (col as f64 + 0.5 - self.x) / (self.radius * CELL_ASPECT);
-        let depth = 1.0 - x * x - y * y;
-        if depth < 0.0 {
-            return None;
-        }
-        Some(Vector {
-            x,
-            y,
-            z: depth.sqrt(),
-        })
     }
 }
 

@@ -1,6 +1,6 @@
 use crate::bodies::Bodies;
 use crate::frame::{self, Cell};
-use crate::globe::{self, Globe, Vector};
+use crate::globe::{self, Disc, Vector};
 use crate::sky::Sky;
 use std::time::Duration;
 use time::OffsetDateTime;
@@ -29,7 +29,7 @@ impl Scene {
         let sun = Vector::project(sky.sun, camera);
         let moon = Vector::project(sky.moon, camera);
         let bodies = Bodies::new(size, sun, moon, sky.illumination);
-        let globe = Globe::new(width, height);
+        let globe = Disc::earth(width, height);
 
         // Probe only the possible clock positions before emitting the frame.
         let foreground = move |x, y| {

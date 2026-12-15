@@ -64,13 +64,15 @@ is unavailable, the time is labeled UTC.
   right ascension, declination and Greenwich sidereal time. The globe and
   both sky markers use the same camera angle. Marker sizes and distances
   are exaggerated to fit the screen. They can overlap or pass behind Earth.
-- `globe.rs` caches the geometry until the terminal resizes. `terrain.rs`
-  samples the [embedded map](assets/README.md) and blends its colors with
+- `globe.rs` projects one cell at a time. `terrain.rs` searches the
+  [compressed map](assets/README.md) directly and blends colors with
   sunlight. Forests, deserts, ice and shallow coastal water are approximate.
   The stars are decorative.
 - `terminal.rs` targets 24 fps using a monotonic clock. It skips missed
-  deadlines, checks input between frames and writes one buffered frame
-  at a time. No video files, network access or location permissions are needed.
+  deadlines and checks input between frames. An 8 KiB output buffer
+  streams the cells to the terminal. Resizing does not allocate a larger
+  frame or retain the previous screen. No video files, network access or
+  location permissions are needed.
 
 ## Verify
 

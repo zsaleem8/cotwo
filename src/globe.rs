@@ -36,16 +36,18 @@ impl Vector {
 }
 
 #[derive(Clone, Copy)]
-pub struct Globe {
-    center: (f64, f64),
-    radius: f64,
+pub struct Disc {
+    pub x: f64,
+    pub y: f64,
+    pub radius: f64,
 }
 
-impl Globe {
-    pub fn new(width: usize, height: usize) -> Self {
+impl Disc {
+    pub fn earth(width: usize, height: usize) -> Self {
         let span = (width as f64 / CELL_ASPECT).min(height as f64);
         Self {
-            center: (width as f64 * 0.5, height as f64 * 0.5),
+            x: width as f64 * 0.5,
+            y: height as f64 * 0.5,
             radius: (span / 2.0 - 1.0).max(span * 0.4),
         }
     }
@@ -53,8 +55,8 @@ impl Globe {
     // Project one cell at a time. Retaining the normals and coordinates
     // between frames would cost 48 bytes for every point on the globe.
     pub fn normal(&self, col: usize, row: usize) -> Option<Vector> {
-        let y = (self.center.1 - row as f64 - 0.5) / self.radius;
-        let x = (col as f64 + 0.5 - self.center.0) / (self.radius * CELL_ASPECT);
+        let y = (self.y - row as f64 - 0.5) / self.radius;
+        let x = (col as f64 + 0.5 - self.x) / (self.radius * CELL_ASPECT);
         let depth = 1.0 - x * x - y * y;
         if depth < 0.0 {
             return None;
@@ -113,7 +115,7 @@ mod tests {
     #[test]
     fn inverse_projection_round_trips_at_two_terminal_sizes() {
         for (width, height) in [(80, 24), (120, 40)] {
-            let globe = Globe::new(width, height);
+            let globe = Disc::earth(width, height);
             for y in 0..height {
                 for x in 0..width {
                     if let Some(normal) = globe.normal(x, y) {

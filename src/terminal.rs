@@ -10,8 +10,10 @@ use crossterm::terminal::{
     LeaveAlternateScreen,
 };
 
+type Output = io::BufWriter<io::StdoutLock<'static>>;
+
 struct Screen {
-    out: io::BufWriter<io::StdoutLock<'static>>,
+    out: Output,
     active: bool,
 }
 
@@ -23,7 +25,7 @@ impl Screen {
         terminal::enable_raw_mode()?;
         // Arm cleanup before the first write, which can fail partway through.
         let mut screen = Self {
-            out: io::BufWriter::new(io::stdout().lock()),
+            out: io::BufWriter::with_capacity(8192, io::stdout().lock()),
             active: true,
         };
         execute!(
@@ -92,13 +94,7 @@ fn next_frame(elapsed: Duration) -> Duration {
 }
 
 pub fn run(
-    mut render: impl FnMut(
-        usize,
-        usize,
-        Duration,
-        bool,
-        &mut io::BufWriter<io::StdoutLock<'static>>,
-    ) -> io::Result<()>,
+    mut render: impl FnMut(usize, usize, Duration, bool, &mut Output) -> io::Result<()>,
 ) -> io::Result<()> {
     let mut screen = Screen::open()?;
     let mut view = View {
