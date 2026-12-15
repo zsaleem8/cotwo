@@ -66,3 +66,70 @@ fn draw_clock(cells: &mut [Cell], stars: &[Cell], width: usize, text: &str) {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn equinox() -> OffsetDateTime {
+        time::Date::from_calendar_date(2024, time::Month::March, 20)
+            .unwrap()
+            .with_hms(12, 0, 0)
+            .unwrap()
+            .assume_utc()
+    }
+
+    #[test]
+    fn full_turn_repeats_a_fixed_sky_and_the_clock_erases_cleanly() {
+        let mut scene = Scene::default();
+        let mut render = |seconds, clock| {
+            scene
+                .render(
+                    (80, 24),
+                    Duration::from_secs(seconds),
+                    clock,
+                    false,
+                    equinox(),
+                )
+                .to_vec()
+        };
+        let africa = render(0, false);
+        assert!(africa.iter().all(|cell| cell.glyph.is_ascii()));
+        let americas = render(20, false);
+        assert_ne!(africa, americas);
+        assert_eq!(africa, render(72, false));
+        let clock = render(72, true);
+        let text: String = clock.iter().map(|cell| cell.glyph).collect();
+        assert!(text.contains(&Sky::at(equinox()).clock));
+        assert_eq!(africa, render(72, false));
+    }
+
+    #[test]
+    fn switching_glyphs_keeps_all_terrain_colors_and_clock_positions() {
+        let mut scene = Scene::default();
+        for size in [(80, 24), (1, 1), (8, 4), (120, 40), (80, 24)] {
+            let ascii = scene
+                .render(size, Duration::ZERO, true, false, equinox())
+                .to_vec();
+            let utf = scene.render(size, Duration::ZERO, true, true, equinox());
+            assert_eq!(utf.len(), size.0 * size.1);
+            assert!(ascii.iter().zip(utf).all(|(a, b)| a.rgb == b.rgb));
+            if size.0 >= 80 {
+                assert!(utf.iter().any(|c| !c.glyph.is_ascii()));
+                assert_eq!(utf.iter().filter(|c| c.glyph.is_ascii_digit()).count(), 6);
+            } else {
+                assert!(!utf.iter().any(|c| c.glyph.is_ascii_digit()));
+            }
+        }
+    }
+
+    #[test]
+    fn changing_wall_time_moves_the_terminator_without_turning_the_camera() {
+        let mut scene = Scene::default();
+        let mut center =
+            |time| scene.render((81, 25), Duration::ZERO, false, false, time)[12 * 81 + 40];
+        let noon = center(equinox());
+        let midnight = center(equinox() + time::Duration::hours(12));
+        assert!(noon.rgb[1] > midnight.rgb[1] + 50);
+    }
+}
