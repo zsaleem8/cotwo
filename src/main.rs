@@ -30,13 +30,8 @@ fn main() -> std::io::Result<ExitCode> {
         }
     };
     let mut scene = scene::Scene::default();
-    terminal::run(|width, height, playback, output| {
-        let cells = scene.render(
-            (width, height),
-            playback,
-            utf8,
-            time::OffsetDateTime::now_utc(),
-        );
+    terminal::run(|width, height, playback, now, output| {
+        let cells = scene.render((width, height), playback, utf8, now);
         frame::encode(cells, width, color, output)
     })?;
     Ok(ExitCode::SUCCESS)

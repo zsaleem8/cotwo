@@ -1,6 +1,7 @@
 use crate::playback::Playback;
 use std::io::{self, IsTerminal, Write};
 use std::time::{Duration, Instant};
+use time::OffsetDateTime;
 
 use crossterm::cursor::{Hide, Show};
 use crossterm::event::{self, Event, KeyCode, KeyEventKind, KeyModifiers};
@@ -98,7 +99,7 @@ fn next_frame(elapsed: Duration) -> Duration {
 }
 
 pub fn run(
-    mut render: impl FnMut(usize, usize, &Playback, &mut Output) -> io::Result<()>,
+    mut render: impl FnMut(usize, usize, &Playback, OffsetDateTime, &mut Output) -> io::Result<()>,
 ) -> io::Result<()> {
     let mut screen = Screen::open()?;
     let mut view = View {
@@ -108,22 +109,33 @@ pub fn run(
     let start = Instant::now();
     loop {
         let elapsed = start.elapsed();
-        let deadline = next_frame(elapsed);
+        let now = OffsetDateTime::now_utc();
+        let paused = view.playback.paused;
+        let deadline = if paused {
+            // The clock is the only part of a paused scene that can change.
+            elapsed + Duration::from_nanos(1_000_000_000 - u64::from(now.nanosecond()))
+        } else {
+            next_frame(elapsed)
+        };
         view.playback.advance_to(elapsed);
         let (w, h) = view.size;
         if w > 0 && h > 0 {
-            render(w.into(), h.into(), &view.playback, &mut screen.out)?;
+            render(w.into(), h.into(), &view.playback, now, &mut screen.out)?;
             screen.out.flush()?;
         }
 
         // Poll at least once even on an overrun, so input stays responsive.
         loop {
             let timeout = deadline.saturating_sub(start.elapsed());
-            if event::poll(timeout)? {
+            // With no clock, block in read until a key or resize arrives.
+            if (paused && !view.playback.show_info) || event::poll(timeout)? {
                 let event = event::read()?;
                 view.playback.advance_to(start.elapsed());
                 if view.should_quit(event) {
                     return screen.restore();
+                }
+                if paused || view.playback.paused {
+                    break;
                 }
             }
             if start.elapsed() >= deadline {

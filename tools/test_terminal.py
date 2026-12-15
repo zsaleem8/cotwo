@@ -56,9 +56,10 @@ def terminal(flags):
         os.close(slave)
 
 
-def check_frame(data, height, width, flags):
-    assert data.count(HOME) >= 2
-    frame = data.split(HOME)[-2]
+def check_frame(data, height, width, flags, paused=False):
+    # An idle scene may produce just one complete frame per key press.
+    assert data.count(HOME) >= (1 if paused else 2)
+    frame = data.split(HOME)[-1 if paused else -2]
     assert (COLOR in frame) == ("c" in flags)
     assert frame.isascii() == ("u" not in flags)
     plain = re.sub(rb"\x1b\[[0-9;]+m", b"", frame)
@@ -74,17 +75,28 @@ def smoke(flags, exit_key):
         frame = check_frame(first, 24, 80, flags)
         assert CLOCK.search(frame) and b"1.00x" in frame
 
-        def press(key):
+        def press(key, paused=False):
             os.write(master, key)
-            return check_frame(read_for(master, 0.25), 24, 80, flags)
+            return check_frame(read_for(master, 0.25), 24, 80, flags, paused)
 
         left, right = b"\x1b[D", b"\x1b[C"
         assert b"1.25x" in press(right)
-        assert b"Paused 1.25x" in press(b" ")
-        assert b"Paused 1.00x" in press(left)
-        hidden = press(b"i")
+        assert b"Paused 1.25x" in press(b" ", paused=True)
+        assert b"Paused 1.00x" in press(left, paused=True)
+        hidden = press(b"i", paused=True)
         assert not CLOCK.search(hidden) and b"1.00x" not in hidden and b"Paused" not in hidden
-        assert b"Paused 1.00x" in press(b"i")
+        assert read_for(master, 0.2) == b""
+        # A resize must still wake a paused scene with its clock hidden.
+        for height, width in [(40, 120), (24, 80)]:
+            termios.tcsetwinsize(slave, (height, width))
+            os.kill(process.pid, signal.SIGWINCH)
+            resized = check_frame(read_for(master, 0.25), height, width, flags, paused=True)
+            assert not CLOCK.search(resized)
+        visible = press(b"i", paused=True)
+        assert b"Paused 1.00x" in visible
+        ticks = read_for(master, 1.2)
+        assert 1 <= ticks.count(HOME) <= 2
+        assert set(CLOCK.findall(ticks)) - set(CLOCK.findall(visible))
         resumed = press(b" ")
         assert b"Paused" not in resumed and b"1.00x" in resumed
         assert b"0.75x" in press(left)
