@@ -3,12 +3,13 @@ use crate::{frame::Cell, sky::Direction, terrain};
 use std::f64::consts::TAU;
 use std::time::Duration;
 
+const TURN_SECONDS: f64 = 90.0;
 const TILT: f64 = 12_f64.to_radians();
 pub const CELL_ASPECT: f64 = 2.0;
 
 pub fn camera(elapsed: Duration) -> f64 {
     // Look west over time to let the surface turn eastward under the camera.
-    17_f64.to_radians() - TAU * (elapsed.as_secs_f64() % 72.0 / 72.0)
+    17_f64.to_radians() - TAU * (elapsed.as_secs_f64() % TURN_SECONDS / TURN_SECONDS)
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -109,7 +110,7 @@ mod tests {
             Vector::project(location, angle).dot(Vector::project(sun, angle))
         };
         assert!((light(0) - light(27)).abs() < 1e-12);
-        assert_eq!(camera(Duration::ZERO), camera(Duration::from_secs(72)));
+        assert_eq!(camera(Duration::ZERO), camera(Duration::from_secs(90)));
     }
 
     #[test]

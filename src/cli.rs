@@ -12,7 +12,11 @@ Options:
   -h, --help     Print help
   -V, --version  Print version
 
-Space toggles the clock. Press q or Ctrl+C to exit."
+Controls:
+  i              Toggle time and rotation speed
+  Left / Right   Slow down / speed up (0.25x to 4.00x, 90 seconds per turn at 1.00x)
+  Space          Pause or resume Earth while the sky keeps moving
+  q or Ctrl+C    Exit"
 );
 
 #[derive(Debug, PartialEq)]

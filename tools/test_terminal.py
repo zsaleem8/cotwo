@@ -71,15 +71,29 @@ def smoke(flags, exit_key):
     with terminal([flags] if flags else []) as (process, master, slave):
         first = read_for(master, 0.4)
         assert first.count(b"\x1b[?1049h") == 1 and b"\x1b[?25l" in first
-        assert CLOCK.search(check_frame(first, 24, 80, flags))
-        os.write(master, b" ")
-        assert not CLOCK.search(check_frame(read_for(master, 0.25), 24, 80, flags))
-        os.write(master, b" ")
+        frame = check_frame(first, 24, 80, flags)
+        assert CLOCK.search(frame) and b"1.00x" in frame
+
+        def press(key):
+            os.write(master, key)
+            return check_frame(read_for(master, 0.25), 24, 80, flags)
+
+        left, right = b"\x1b[D", b"\x1b[C"
+        assert b"1.25x" in press(right)
+        assert b"Paused 1.25x" in press(b" ")
+        assert b"Paused 1.00x" in press(left)
+        hidden = press(b"i")
+        assert not CLOCK.search(hidden) and b"1.00x" not in hidden and b"Paused" not in hidden
+        assert b"Paused 1.00x" in press(b"i")
+        resumed = press(b" ")
+        assert b"Paused" not in resumed and b"1.00x" in resumed
+        assert b"0.75x" in press(left)
         for height, width in [(40, 120), (4, 8), (1, 1), (24, 80)]:
             termios.tcsetwinsize(slave, (height, width))
             os.kill(process.pid, signal.SIGWINCH)
             frame = check_frame(read_for(master, 0.25), height, width, flags)
             assert bool(CLOCK.search(frame)) == (width >= 80)
+            assert (b"0.75x" in frame) == (width >= 80)
         os.write(master, exit_key)
     print(flags or "default", "passed")
 

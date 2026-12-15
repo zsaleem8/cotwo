@@ -2,6 +2,7 @@ mod bodies;
 mod cli;
 mod frame;
 mod globe;
+mod playback;
 mod scene;
 mod sky;
 mod terminal;
@@ -29,11 +30,10 @@ fn main() -> std::io::Result<ExitCode> {
         }
     };
     let mut scene = scene::Scene::default();
-    terminal::run(|width, height, elapsed, clock, output| {
+    terminal::run(|width, height, playback, output| {
         let cells = scene.render(
             (width, height),
-            elapsed,
-            clock,
+            playback,
             utf8,
             time::OffsetDateTime::now_utc(),
         );

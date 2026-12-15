@@ -1,3 +1,4 @@
+use crate::playback::Playback;
 use std::io::{self, IsTerminal, Write};
 use std::time::{Duration, Instant};
 
@@ -63,7 +64,7 @@ impl Drop for Screen {
 
 struct View {
     size: (u16, u16),
-    clock: bool,
+    playback: Playback,
 }
 
 impl View {
@@ -75,7 +76,10 @@ impl View {
                 KeyCode::Char('c' | 'C') if key.modifiers.contains(KeyModifiers::CONTROL) => {
                     return true;
                 }
-                KeyCode::Char(' ') => self.clock = !self.clock,
+                KeyCode::Char('i' | 'I') => self.playback.show_info = !self.playback.show_info,
+                KeyCode::Char(' ') => self.playback.paused = !self.playback.paused,
+                KeyCode::Right => self.playback.faster(),
+                KeyCode::Left => self.playback.slower(),
                 _ => {}
             },
             _ => {}
@@ -94,28 +98,33 @@ fn next_frame(elapsed: Duration) -> Duration {
 }
 
 pub fn run(
-    mut render: impl FnMut(usize, usize, Duration, bool, &mut Output) -> io::Result<()>,
+    mut render: impl FnMut(usize, usize, &Playback, &mut Output) -> io::Result<()>,
 ) -> io::Result<()> {
     let mut screen = Screen::open()?;
     let mut view = View {
         size: terminal::size()?,
-        clock: true,
+        playback: Playback::default(),
     };
     let start = Instant::now();
     loop {
         let elapsed = start.elapsed();
         let deadline = next_frame(elapsed);
+        view.playback.advance_to(elapsed);
         let (w, h) = view.size;
         if w > 0 && h > 0 {
-            render(w.into(), h.into(), elapsed, view.clock, &mut screen.out)?;
+            render(w.into(), h.into(), &view.playback, &mut screen.out)?;
             screen.out.flush()?;
         }
 
         // Poll at least once even on an overrun, so input stays responsive.
         loop {
             let timeout = deadline.saturating_sub(start.elapsed());
-            if event::poll(timeout)? && view.should_quit(event::read()?) {
-                return screen.restore();
+            if event::poll(timeout)? {
+                let event = event::read()?;
+                view.playback.advance_to(start.elapsed());
+                if view.should_quit(event) {
+                    return screen.restore();
+                }
             }
             if start.elapsed() >= deadline {
                 break;
@@ -143,26 +152,34 @@ mod tests {
     }
 
     #[test]
-    fn resize_and_key_releases_do_not_toggle_the_clock() {
+    fn controls_are_independent_of_resizing_and_key_releases() {
         let mut view = View {
             size: (80, 24),
-            clock: true,
+            playback: Playback::default(),
         };
         let mut space = KeyEvent::new(KeyCode::Char(' '), KeyModifiers::NONE);
         assert!(!view.should_quit(Event::Key(space)));
-        assert!(!view.clock);
+        assert!(view.playback.paused && view.playback.show_info);
         space.kind = KeyEventKind::Release;
         assert!(!view.should_quit(Event::Key(space)));
         assert!(!view.should_quit(Event::Resize(120, 40)));
         assert_eq!(view.size, (120, 40));
-        assert!(!view.clock);
+        assert!(view.playback.paused && view.playback.show_info);
+        let press = |key| Event::Key(KeyEvent::new(key, KeyModifiers::NONE));
+        assert!(!view.should_quit(press(KeyCode::Char('i'))));
+        assert!(!view.playback.show_info && view.playback.paused);
+        assert!(!view.should_quit(press(KeyCode::Right)));
+        assert_eq!(view.playback.speed(), 1.25);
+        assert!(!view.should_quit(press(KeyCode::Left)));
+        assert_eq!(view.playback.speed(), 1.0);
+        assert!(view.playback.paused);
     }
 
     #[test]
     fn raw_mode_handles_ctrl_c_and_q() {
         let mut view = View {
             size: (80, 24),
-            clock: true,
+            playback: Playback::default(),
         };
         let key = |c, mods| Event::Key(KeyEvent::new(KeyCode::Char(c), mods));
         assert!(!view.should_quit(key('c', KeyModifiers::NONE)));
