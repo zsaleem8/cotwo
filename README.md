@@ -4,17 +4,39 @@
 the globe offline, using the system time for sunlight, lunar phase and a
 local clock. The default display uses monochrome ASCII.
 
-## Run
+## Build from source
 
-From the repository root, use a current stable Rust toolchain and an
-interactive terminal.
+Use a current stable Rust toolchain with Cargo. The first build may need
+internet access to download dependencies. The Earth map is included.
+
+1. Open a terminal in the directory containing this README and `Cargo.toml`.
+   If you're in the parent `cotwo/` directory, run `cd root` first.
+2. Build the optimized executable.
+
+   ```sh
+   cargo build --locked --release
+   ```
+
+3. Once Cargo finishes, launch the executable with color and UTF-8 shading.
+
+   ```sh
+   ./target/release/cotwo -cu
+   ```
+
+Press **q** to return to your shell. You can reuse the executable without
+rebuilding until you change the source.
+
+## Run options
+
+To build and run in one command, use Cargo.
 
 ```sh
 cargo run --locked --release -- -cu
 ```
 
-To install the binary for your user account, run
-`cargo install --locked --path .`.
+To use the examples below without installing anything, replace `cotwo`
+with `./target/release/cotwo`. To install the command for your user
+account, run `cargo install --locked --path .`.
 
 | Command | Display |
 | --- | --- |
