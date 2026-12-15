@@ -1,9 +1,14 @@
 # Earth terrain
 
 The screensaver embeds `earth.bin` at compile time. It reads the map without
-network or filesystem access. Each byte represents one half-degree cell on
-a 720 × 360 equirectangular grid, west to east, starting at the north pole.
+network or filesystem access. The 720 × 360 equirectangular grid uses
+half-degree cells, west to east, starting at the north pole.
 The first cell is centered at 179.75° W, 89.75° N.
+
+The file consists of little-endian 16-bit words. Its first 361 words are
+row offsets into the remaining runs, including a final end offset. Each
+run packs the inclusive last column above a three-bit surface ID. The
+renderer searches a single row in place without expanding the map.
 
 | Value | Surface |
 | --- | --- |

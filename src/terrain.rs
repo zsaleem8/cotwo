@@ -4,7 +4,21 @@ use std::f64::consts::{PI, TAU};
 
 const WIDTH: usize = 720;
 const HEIGHT: usize = 360;
-const MAP: &[u8; WIDTH * HEIGHT] = include_bytes!("../assets/earth.bin");
+const MAP: &[u8] = include_bytes!("../assets/earth.bin");
+
+// A row index followed by runs packed as (last column << 3) | surface.
+// Binary search only this latitude, without decompressing the atlas.
+fn row_runs(y: usize) -> &'static [[u8; 2]] {
+    let (words, _) = MAP.as_chunks::<2>();
+    let offset = |i: usize| HEIGHT + 1 + usize::from(u16::from_le_bytes(words[i]));
+    &words[offset(y)..offset(y + 1)]
+}
+
+fn surface_at(x: usize, y: usize) -> usize {
+    let runs = row_runs(y);
+    let i = runs.partition_point(|&word| usize::from(u16::from_le_bytes(word) >> 3) < x);
+    usize::from(runs[i][0] & 7)
+}
 
 type Rgb = [u8; 3];
 
@@ -62,7 +76,7 @@ fn surface_color(x: usize, y: usize, biome: usize, light: f64) -> Rgb {
         let row = y.saturating_add_signed(dy).min(HEIGHT - 1);
         for dx in [WIDTH - 4, 0, 4] {
             let col = (x + dx) % WIDTH;
-            counts[MAP[row * WIDTH + col] as usize] += 1;
+            counts[surface_at(col, row)] += 1;
         }
     }
     let surface = &SURFACES[biome];
@@ -92,7 +106,7 @@ pub fn sample(longitude: f64, latitude: f64, sunlight: f64, unicode: bool) -> (c
     let x = ((lon / TAU * WIDTH as f64) as usize) % WIDTH;
     let y = ((0.5 - latitude / PI) * HEIGHT as f64) as usize;
     let y = y.min(HEIGHT - 1);
-    let biome = MAP[y * WIDTH + x] as usize;
+    let biome = surface_at(x, y);
     let surface = &SURFACES[biome];
 
     // Gentle, geographically anchored variation avoids flicker while rotating.
@@ -112,7 +126,17 @@ mod tests {
 
     #[test]
     fn atlas_tracks_major_landmarks() {
-        assert!(MAP.iter().all(|&id| usize::from(id) < SURFACES.len()));
+        for y in 0..HEIGHT {
+            let runs = row_runs(y);
+            let mut next = 0;
+            for &word in runs {
+                let last = usize::from(u16::from_le_bytes(word) >> 3);
+                assert!(last >= next);
+                assert!(usize::from(word[0] & 7) < SURFACES.len());
+                next = last + 1;
+            }
+            assert_eq!(next, WIDTH);
+        }
         for (east, north, expected) in [
             (-34, 1, 0),   // Atlantic
             (37, -1, 1),   // East Africa
@@ -124,7 +148,7 @@ mod tests {
         ] {
             let x = ((180 + east) * 2) as usize;
             let y = ((90 - north) * 2) as usize;
-            assert_eq!(MAP[y * WIDTH + x], expected, "{east}, {north}");
+            assert_eq!(surface_at(x, y), expected, "{east}, {north}");
         }
     }
 

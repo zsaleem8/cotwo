@@ -2,6 +2,7 @@
 
 import json
 import math
+import struct
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -79,7 +80,18 @@ def main():
                 for index in span:
                     if cells[index] != WATER:
                         cells[index] = biome
-    (ROOT / "assets/earth.bin").write_bytes(cells)
+    # Each row is a sequence of (inclusive last column, surface) runs.
+    # The row offsets let the renderer search directly in the embedded data.
+    offsets = [0]
+    runs = []
+    for y in range(HEIGHT):
+        row = cells[y * WIDTH:(y + 1) * WIDTH]
+        for x, surface in enumerate(row):
+            if x == WIDTH - 1 or row[x + 1] != surface:
+                runs.append((x << 3) | surface)
+        offsets.append(len(runs))
+    words = offsets + runs
+    (ROOT / "assets/earth.bin").write_bytes(struct.pack(f"<{len(words)}H", *words))
 
 
 if __name__ == "__main__":
