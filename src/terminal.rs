@@ -1,0 +1,171 @@
+use std::io::{self, IsTerminal, Write};
+use std::time::{Duration, Instant};
+
+use crossterm::cursor::{Hide, Show};
+use crossterm::event::{self, Event, KeyCode, KeyEventKind, KeyModifiers};
+use crossterm::execute;
+use crossterm::style::ResetColor;
+use crossterm::terminal::{
+    self, Clear, ClearType, DisableLineWrap, EnableLineWrap, EnterAlternateScreen,
+    LeaveAlternateScreen,
+};
+
+struct Screen {
+    out: io::StdoutLock<'static>,
+    active: bool,
+}
+
+impl Screen {
+    fn open() -> io::Result<Self> {
+        if !io::stdin().is_terminal() || !io::stdout().is_terminal() {
+            return Err(io::Error::other("cotwo requires an interactive terminal"));
+        }
+        terminal::enable_raw_mode()?;
+        // Arm cleanup before the first write, which can fail partway through.
+        let mut screen = Self {
+            out: io::stdout().lock(),
+            active: true,
+        };
+        execute!(
+            screen.out,
+            EnterAlternateScreen,
+            Hide,
+            DisableLineWrap,
+            Clear(ClearType::All)
+        )?;
+        Ok(screen)
+    }
+
+    fn restore(&mut self) -> io::Result<()> {
+        let display = execute!(
+            self.out,
+            ResetColor,
+            EnableLineWrap,
+            Show,
+            LeaveAlternateScreen
+        );
+        // Restore keyboard input even if the output stream is broken.
+        let input = terminal::disable_raw_mode();
+        self.active = display.is_err() || input.is_err();
+        display.and(input)
+    }
+}
+
+impl Drop for Screen {
+    fn drop(&mut self) {
+        if self.active {
+            let _ = self.restore();
+        }
+    }
+}
+
+struct View {
+    size: (u16, u16),
+    clock: bool,
+}
+
+impl View {
+    fn should_quit(&mut self, event: Event) -> bool {
+        match event {
+            Event::Resize(w, h) => self.size = (w, h),
+            Event::Key(key) if key.kind == KeyEventKind::Press => match key.code {
+                KeyCode::Char('q' | 'Q') => return true,
+                KeyCode::Char('c' | 'C') if key.modifiers.contains(KeyModifiers::CONTROL) => {
+                    return true;
+                }
+                KeyCode::Char(' ') => self.clock = !self.clock,
+                _ => {}
+            },
+            _ => {}
+        }
+        false
+    }
+}
+
+// Anchor each deadline to the start of the animation. Slow frames skip missed
+// deadlines instead of playing a burst of catch-up frames or drifting over time.
+fn next_frame(elapsed: Duration) -> Duration {
+    const FPS: u64 = 24;
+    const SECOND: u64 = 1_000_000_000;
+    let tick = u64::from(elapsed.subsec_nanos()) * FPS / SECOND + 1;
+    Duration::from_secs(elapsed.as_secs()) + Duration::from_nanos((tick * SECOND).div_ceil(FPS))
+}
+
+pub fn run(mut render: impl FnMut(usize, usize, Duration, bool, &mut Vec<u8>)) -> io::Result<()> {
+    let mut screen = Screen::open()?;
+    let mut view = View {
+        size: terminal::size()?,
+        clock: true,
+    };
+    let mut frame = Vec::new();
+    let start = Instant::now();
+    loop {
+        let elapsed = start.elapsed();
+        let deadline = next_frame(elapsed);
+        let (w, h) = view.size;
+        if w > 0 && h > 0 {
+            frame.clear();
+            render(w.into(), h.into(), elapsed, view.clock, &mut frame);
+            screen.out.write_all(&frame)?;
+            screen.out.flush()?;
+        }
+
+        // Poll at least once even on an overrun, so input stays responsive.
+        loop {
+            let timeout = deadline.saturating_sub(start.elapsed());
+            if event::poll(timeout)? && view.should_quit(event::read()?) {
+                return screen.restore();
+            }
+            if start.elapsed() >= deadline {
+                break;
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crossterm::event::KeyEvent;
+
+    #[test]
+    fn deadlines_stay_on_the_24_hz_grid() {
+        let mut elapsed = Duration::ZERO;
+        for _ in 0..24 {
+            elapsed = next_frame(elapsed);
+        }
+        assert_eq!(elapsed, Duration::from_secs(1));
+        assert_eq!(
+            next_frame(Duration::from_millis(1490)),
+            Duration::from_millis(1500)
+        );
+    }
+
+    #[test]
+    fn resize_and_key_releases_do_not_toggle_the_clock() {
+        let mut view = View {
+            size: (80, 24),
+            clock: true,
+        };
+        let mut space = KeyEvent::new(KeyCode::Char(' '), KeyModifiers::NONE);
+        assert!(!view.should_quit(Event::Key(space)));
+        assert!(!view.clock);
+        space.kind = KeyEventKind::Release;
+        assert!(!view.should_quit(Event::Key(space)));
+        assert!(!view.should_quit(Event::Resize(120, 40)));
+        assert_eq!(view.size, (120, 40));
+        assert!(!view.clock);
+    }
+
+    #[test]
+    fn raw_mode_handles_ctrl_c_and_q() {
+        let mut view = View {
+            size: (80, 24),
+            clock: true,
+        };
+        let key = |c, mods| Event::Key(KeyEvent::new(KeyCode::Char(c), mods));
+        assert!(!view.should_quit(key('c', KeyModifiers::NONE)));
+        assert!(view.should_quit(key('c', KeyModifiers::CONTROL)));
+        assert!(view.should_quit(key('q', KeyModifiers::NONE)));
+    }
+}

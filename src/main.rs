@@ -1,10 +1,13 @@
+mod frame;
+mod terminal;
+
 use clap::Parser;
 
 #[derive(Parser, Debug)]
 #[command(
     version,
     about,
-    after_help = "This prototype reports the selected display mode and exits."
+    after_help = "Space toggles the clock. Press q or Ctrl+C to exit."
 )]
 struct Cli {
     /// Use ANSI terrain colors instead of monochrome.
@@ -16,15 +19,12 @@ struct Cli {
     utf8: bool,
 }
 
-fn main() {
+fn main() -> std::io::Result<()> {
     let cli = Cli::parse();
-    let palette = if cli.color {
-        "ANSI color"
-    } else {
-        "Monochrome"
-    };
-    let glyphs = if cli.utf8 { "UTF-8" } else { "ASCII" };
-    println!("{palette} {glyphs}");
+    terminal::run(|width, height, _, _, output| {
+        let stars = frame::starfield(width, height);
+        frame::encode(&stars, width, cli.color, output);
+    })
 }
 
 #[cfg(test)]
